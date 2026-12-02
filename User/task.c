@@ -3,6 +3,7 @@
 #include "10ms_interrupt.h"
 #include "chassis.h"
 #include "gripper.h"
+#include "platform.h"
 #include "debug_print.h"
 
 static TaskState_t s_state   = TASK_IDLE;
@@ -25,7 +26,7 @@ static void Task_Enter(TaskState_t st)
  *
  * 当前流程（砝码一开始就在爪上的起始位置，所以没有取货动作）：
  *   GRIP_OPEN(松开保持1s) -> GRIP_CLOSE(夹紧+等到位)
- *   -> MOVE_PLACE(270mm) -> DROP(松开) -> MOVE_HOME(0) -> DONE
+ *   -> MOVE_PLACE(270mm) -> PLATFORM(云台转650) -> DROP(松爪) -> MOVE_HOME(0) -> DONE
  */
 static void Task_Run(void)
 {
@@ -65,8 +66,36 @@ static void Task_Run(void)
         {
             s_entered = 1;
             Chassis_MoveToMm(SITE_PLACE_MM);
+
+#if PLATFORM_PARALLEL_EN
+            /* 并行：发车这一拍就把云台放出去，车走的这几秒里它自己转完、
+             * 自己断电、自己静置。车到位时通常已经全部完成。 */
+            Platform_Move();
+#endif
         }
         if (Chassis_IsArrived())
+        {
+            Task_Enter(TASK_PLATFORM);
+        }
+        break;
+
+    case TASK_PLATFORM:
+        /* 进入这个状态 = MG513 已经到位（条件一满足）。
+         * 但不代表能松爪：还要等云台"断电 + 断电后静置 1s"做完（条件二）。
+         * 这两个条件是 AND 关系，缺一不可，所以这里只判 IsSettled()。
+         *
+         * 云台的计时在 platform.c 里自己数，跨状态不清零：
+         *   并行时它可能在行车途中就断电静置完了 —— 那就一拍通过；
+         *   车比云台快时它就还没完 —— 这里就会继续等，不会提前松。 */
+#if !PLATFORM_PARALLEL_EN
+        /* 串行模式：云台到这一步才开始转 */
+        if (!s_entered)
+        {
+            s_entered = 1;
+            Platform_Move();
+        }
+#endif
+        if (Platform_IsSettled())
         {
             Task_Enter(TASK_DROP);
         }
@@ -125,6 +154,7 @@ void Task_Init(void)
     Tick10ms_Init();
     Chassis_Init();
     Gripper_Init();
+    Platform_Init();
     Debug_Init();
 
     s_state   = TASK_IDLE;
@@ -150,6 +180,7 @@ void Task_Update(void)
 {
     /* 先让执行器推进一拍，再判状态 */
     Chassis_Update();
+    Platform_Update();      /* 云台的计时（并行时从发车那拍就开始数） */
 
     Task_Run();
 

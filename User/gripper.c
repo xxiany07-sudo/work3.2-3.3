@@ -2,56 +2,70 @@
 #include "car_config.h"
 #include "servo_driver.h"
 
-static uint8_t s_settle = 0;    /* 到位后已经等了几拍 */
+/*
+ * 夹爪舵机就这么简单：给一个脉宽，它自己转过去。
+ * 没有目标值、没有斜坡、没有忙等待 —— 上层要开就调 Open，要合就调 Close。
+ *
+ * 额外加了一个"休眠"状态：
+ *   休眠时完全不输出 PWM，舵机失力、不动作、不耗电、不抢 5V。
+ *   单独调 MG513 的时候用它把舵机这一路彻底摘出去，
+ *   免得它在关键时刻抖一下，或者把降压模块的电压拉塌。
+ */
+
+static uint8_t s_asleep = 0;    /* 1 = 休眠，所有舵机动作都是空转 */
 
 void Gripper_Init(void)
 {
-    Servo_Init(GRIPPER_OPEN_US);   /* 上电就张着嘴，不会夹着东西堵转 */
-    s_settle = 0;
+#if SERVO_SLEEP_EN
+    /* 休眠模式：上电就不给信号，舵机保持失力状态 */
+    s_asleep = 1;
+    Servo_Stop();
+#else
+    /* 正常模式：上电给"松开"值，让舵机停在机械原位。
+     * 爪子本来就是张开的，这一帧几乎不动；
+     * 给信号而不是干脆不给，是为了让它有保持力，不会被震动带跑。 */
+    s_asleep = 0;
+    Servo_Init(GRIPPER_OPEN_US);
+#endif
+}
+
+/* 进入休眠：停 PWM，舵机立刻失力停住 */
+void Gripper_Sleep(void)
+{
+    s_asleep = 1;
+    Servo_Stop();
+}
+
+/* 退出休眠：重新起 PWM，回到松开位置 */
+void Gripper_Wake(void)
+{
+    if (!s_asleep)
+    {
+        return;
+    }
+    s_asleep = 0;
+    Servo_Init(GRIPPER_OPEN_US);
+}
+
+uint8_t Gripper_IsAsleep(void)
+{
+    return s_asleep;
 }
 
 void Gripper_Open(void)
 {
-    Servo_RampTo(GRIPPER_OPEN_US);
-    s_settle = 0;
+    if (s_asleep)
+    {
+        return;
+    }
+    Servo_SetPulse(GRIPPER_OPEN_US);
 }
 
 void Gripper_Close(void)
 {
-    Servo_RampTo(GRIPPER_CLOSE_US);
-    s_settle = 0;
-}
-
-uint8_t Gripper_IsBusy(void)
-{
-    if (!Servo_IsSettled())
+    if (s_asleep)
     {
-        return 1;
+        return;
     }
-    if (s_settle < GRIPPER_SETTLE_TICKS)
-    {
-        return 1;
-    }
-    return 0;
-}
-
-/*
- * 舵机不会告诉你它到没到，只能靠时间判断：
- * 先等斜坡走完，再多等 GRIPPER_SETTLE_TICKS 让爪子真的夹住/松开。
- */
-void Gripper_Update(void)
-{
-    Servo_Update();
-
-    if (Servo_IsSettled())
-    {
-        if (s_settle < GRIPPER_SETTLE_TICKS)
-        {
-            s_settle++;
-        }
-    }
-    else
-    {
-        s_settle = 0;
-    }
+    Servo_SetPulse(GRIPPER_CLOSE_US);
 }

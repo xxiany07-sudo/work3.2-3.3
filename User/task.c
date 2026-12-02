@@ -22,6 +22,10 @@ static void Task_Enter(TaskState_t st)
  * 每个状态只做一件事，并且必须有一个明确的完成判据：
  *   位置到了 / 动作做完了 / 超时了。
  * 不允许用 HAL_Delay 死等，否则整个系统的时间基准就断了。
+ *
+ * 当前流程（砝码一开始就在爪上的起始位置，所以没有取货动作）：
+ *   GRIP_OPEN(松开保持1s) -> GRIP_CLOSE(夹紧+等到位)
+ *   -> MOVE_PLACE(270mm) -> DROP(松开) -> MOVE_HOME(0) -> DONE
  */
 static void Task_Run(void)
 {
@@ -30,25 +34,27 @@ static void Task_Run(void)
     case TASK_IDLE:
         break;
 
-    case TASK_MOVE_PICK:
+    case TASK_GRIP_OPEN:
         if (!s_entered)
         {
             s_entered = 1;
-            Chassis_MoveToMm(SITE_PICK_MM);
+            Gripper_Open();         /* 1800us，确保上电是张开状态 */
         }
-        if (Chassis_IsArrived())
+        /* 张开后先停 1s：等机构停稳、也给人一个"要开始动了"的提示 */
+        if (s_ticks >= GRIPPER_OPEN_HOLD_TICKS)
         {
-            Task_Enter(TASK_GRIP);
+            Task_Enter(TASK_GRIP_CLOSE);
         }
         break;
 
-    case TASK_GRIP:
+    case TASK_GRIP_CLOSE:
         if (!s_entered)
         {
             s_entered = 1;
-            Gripper_Close();
+            Gripper_Close();        /* 1600us，夹住砝码 */
         }
-        if (!Gripper_IsBusy())
+        /* 等爪子真正夹稳再发车，否则起步的冲击会把砝码甩出去 */
+        if (s_ticks >= GRIPPER_SETTLE_TICKS)
         {
             Task_Enter(TASK_MOVE_PLACE);
         }
@@ -62,17 +68,19 @@ static void Task_Run(void)
         }
         if (Chassis_IsArrived())
         {
-            Task_Enter(TASK_RELEASE);
+            Task_Enter(TASK_DROP);
         }
         break;
 
-    case TASK_RELEASE:
+    case TASK_DROP:
         if (!s_entered)
         {
             s_entered = 1;
-            Gripper_Open();
+            Gripper_Open();         /* 1800us，爪子张开，砝码落下 */
         }
-        if (!Gripper_IsBusy())
+        /* 张开需要时间，等 GRIPPER_SETTLE_TICKS 拍（500ms）再返程。
+         * 舵机休眠时爪子根本不会动，这一等没意义，直接返程 */
+        if (Gripper_IsAsleep() || s_ticks >= GRIPPER_SETTLE_TICKS)
         {
             Task_Enter(TASK_MOVE_HOME);
         }
@@ -102,7 +110,7 @@ static void Task_Run(void)
         if (!s_entered)
         {
             s_entered = 1;
-            Chassis_Stop();     /* 急停，夹爪保持当前状态不动作 */
+            Chassis_Stop();     /* 急停，舵机保持当前状态不动作 */
         }
         break;
 
@@ -126,14 +134,22 @@ void Task_Init(void)
 
 void Task_Start(void)
 {
-    Task_Enter(TASK_MOVE_PICK);
+    if (Gripper_IsAsleep())
+    {
+        /* 舵机休眠：跳过夹爪两步，上电直接发车，整台车只剩 MG513 在动 */
+        Task_Enter(TASK_MOVE_PLACE);
+    }
+    else
+    {
+        /* 正常流程：先保持松开 1s，再夹紧，夹住了才发车 */
+        Task_Enter(TASK_GRIP_OPEN);
+    }
 }
 
 void Task_Update(void)
 {
-    /* 先让两个执行器各推进一拍，再判状态 */
+    /* 先让执行器推进一拍，再判状态 */
     Chassis_Update();
-    Gripper_Update();
 
     Task_Run();
 

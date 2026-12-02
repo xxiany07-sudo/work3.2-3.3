@@ -6,11 +6,11 @@
 typedef enum
 {
     TASK_IDLE = 0,      /* 待机 */
-    TASK_MOVE_PICK,     /* 走到取货位 */
-    TASK_GRIP,          /* 夹紧 */
-    TASK_MOVE_PLACE,    /* 走到置物位 */
-    TASK_RELEASE,       /* 松开 */
-    TASK_MOVE_HOME,     /* 返回起点 */
+    TASK_GRIP_OPEN,     /* 上电先保持松开约 1s，等机构稳定 */
+    TASK_GRIP_CLOSE,    /* 夹紧砝码，并等爪子夹到位 */
+    TASK_MOVE_PLACE,    /* 前进 27cm 到置物点 */
+    TASK_DROP,          /* 夹爪松开 1800us，放下砝码 */
+    TASK_MOVE_HOME,     /* 退回起点 27cm */
     TASK_DONE,          /* 完成 */
     TASK_ERROR          /* 超时/异常 */
 } TaskState_t;

@@ -27,10 +27,14 @@ void Motor_Init(void)
 
 /* ------------------------------------------------------------------ */
 /*  占空比 + 方向                                                      */
-/*  duty > 0 正转，duty < 0 反转，绝对值是 CCR                        */
+/*  上层约定：duty > 0 = 车前进，duty < 0 = 车后退，绝对值是 CCR      */
+/*  硬件到底哪边算前进由 MOTOR_SIGN 决定，只在进函数这一下翻转，      */
+/*  这样上层所有信号（目标/反馈/指令）都是同号的，VOFA 上不会有负数。  */
 /* ------------------------------------------------------------------ */
 void Motor_SetDuty(int32_t duty)
 {
+    duty *= MOTOR_SIGN;
+
     if (duty > PWM_MAX)
     {
         duty = PWM_MAX;
@@ -97,4 +101,16 @@ void Motor_Brake(void)
     __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, 0);
     HAL_GPIO_WritePin(AIN1_GPIO_Port, AIN1_Pin, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(AIN2_GPIO_Port, AIN2_Pin, GPIO_PIN_RESET);
+}
+
+/*
+ * 短路制动：AIN1 和 AIN2 同时拉高，TB6612 把电机两端短接。
+ * 反电动势被自己吃掉，几十毫秒就停住，不会像滑行那样冲出去。
+ * 定点任务必须用这个，否则 100mm/s 的余速能滑出几十毫米。
+ */
+void Motor_ShortBrake(void)
+{
+    __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, 0);
+    HAL_GPIO_WritePin(AIN1_GPIO_Port, AIN1_Pin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(AIN2_GPIO_Port, AIN2_Pin, GPIO_PIN_SET);
 }

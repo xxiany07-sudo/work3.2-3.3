@@ -39,7 +39,7 @@ static void Task_Run(void)
         if (!s_entered)
         {
             s_entered = 1;
-            Gripper_Open();         /* 1800us，确保上电是张开状态 */
+            Gripper_Open();         /* 2200us，确保上电是全开状态 */
         }
         /* 张开后先停 1s：等机构停稳、也给人一个"要开始动了"的提示 */
         if (s_ticks >= GRIPPER_OPEN_HOLD_TICKS)
@@ -52,7 +52,7 @@ static void Task_Run(void)
         if (!s_entered)
         {
             s_entered = 1;
-            Gripper_Close();        /* 1600us，夹住砝码 */
+            Gripper_Close();        /* 2000us，夹住砝码 */
         }
         /* 等爪子真正夹稳再发车，否则起步的冲击会把砝码甩出去 */
         if (s_ticks >= GRIPPER_SETTLE_TICKS)
@@ -105,7 +105,7 @@ static void Task_Run(void)
         if (!s_entered)
         {
             s_entered = 1;
-            Gripper_Open();         /* 1800us，爪子张开，砝码落下 */
+            Gripper_Release();      /* 2100us，张开到放下位，砝码落下 */
         }
         /* 张开需要时间，等 GRIPPER_SETTLE_TICKS 拍（500ms）再返程。
          * 舵机休眠时爪子根本不会动，这一等没意义，直接返程 */

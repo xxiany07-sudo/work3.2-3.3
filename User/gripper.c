@@ -63,6 +63,17 @@ void Gripper_Open(void)
     Servo_SetPulse(GRIPPER_CH, GRIPPER_OPEN_US);
 }
 
+/* 放下砝码：只张到 2100，不到全开 2200。
+ * 开口越小，砝码离开爪口时的姿态越稳，落点偏差越小。 */
+void Gripper_Release(void)
+{
+    if (s_asleep)
+    {
+        return;
+    }
+    Servo_SetPulse(GRIPPER_CH, GRIPPER_RELEASE_US);
+}
+
 void Gripper_Close(void)
 {
     if (s_asleep)
